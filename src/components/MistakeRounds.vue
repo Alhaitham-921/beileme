@@ -15,9 +15,10 @@ const item = computed(() => entry.value?.item)
 const step = computed(() => entry.value?.step)
 const typed = ref(''), feedback = ref(null), selectedIndex = ref(null), revealed = ref(false)
 const field = ref(null), heading = ref(null), continueButton = ref(null), composing = ref(false)
-const recallMeaning = ref(null), reviewSection = ref(null)
+const recallMeaning = ref(null), reviewSection = ref(null), usageHeading = ref(null)
 const showUsage = ref(false)
 const usageAvailable = computed(() => feedback.value !== null || (step.value === 3 && revealed.value))
+let usageTrigger, questionScroll = 0
 const pos = computed(() => item.value?.word.pos?.trim() ||
   item.value?.options.find(option => option.index === item.value.correctOptionIndex)?.pos ||
   '词性未标注')
@@ -45,6 +46,21 @@ function focusQuestion() {
   const target = field.value || heading.value
   target?.focus({ preventScroll: true })
 }
+async function openUsage(event) {
+  if (!usageAvailable.value) return
+  usageTrigger = event.currentTarget
+  questionScroll = window.scrollY
+  showUsage.value = true
+  await nextTick()
+  reviewSection.value?.scrollIntoView({ block: 'start' })
+  usageHeading.value?.focus({ preventScroll: true })
+}
+async function closeUsage() {
+  showUsage.value = false
+  await nextTick()
+  window.scrollTo({ top: questionScroll, behavior: 'instant' })
+  usageTrigger?.focus({ preventScroll: true })
+}
 async function next(correct) {
   review.value = advanceMistakeReview(review.value, correct)
   if (!review.value.queue.length) {
@@ -66,6 +82,10 @@ async function reveal() {
   recallMeaning.value?.focus({ preventScroll: true })
 }
 function key(e) {
+  if (showUsage.value) {
+    if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); void closeUsage() }
+    return
+  }
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
       e.target?.closest?.('button, a, input, textarea, select, [contenteditable], .option-word, .word-dialog, .review-usage')) return
   if (feedback.value !== null && (e.key === ' ' || e.key === 'Enter')) {
@@ -89,6 +109,7 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
       <span>已完成 {{ review.completed }} / {{ items.length }} 词</span>
     </header>
 
+    <div v-show="!showUsage" class="review-question">
     <div v-if="step === 1" class="card review-card">
       <h2 ref="heading" class="review-word" lang="en" tabindex="-1">{{ item.word.spelling }}</h2>
       <p class="review-meta">{{ [item.word.phonetic, item.word.pos].filter(Boolean).join(' · ') }}</p>
@@ -105,7 +126,7 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
       <p v-if="feedback !== null" class="review-feedback" :class="feedback ? 'ok' : 'bad'" role="status">
         {{ feedback ? '回答正确，下一轮测试拼写。' : '这次选错了，下一轮重新选词义。' }}
       </p>
-      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
+      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" @click="openUsage">查看短语搭配与例句</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
     </div>
 
     <div v-else-if="step === 2" class="mistake-spelling">
@@ -151,7 +172,7 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
         <p v-if="feedback === true">拼写正确，下一轮自主回忆。</p>
         <p v-else-if="feedback === false">正确拼写 <strong lang="en">{{ item.word.spelling }}</strong><br>下一轮重新选词义。</p>
       </div>
-      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
+      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" @click="openUsage">查看短语搭配与例句</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
     </div>
 
     <div v-else class="card review-card recall-card">
@@ -163,13 +184,31 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
       </p>
       <button v-if="!revealed" class="btn btn-primary" type="button" @click="reveal">显示释义</button>
       <div v-else class="review-actions">
-        <button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button>
+        <button class="btn btn-secondary" type="button" @click="openUsage">查看短语搭配与例句</button>
         <button class="btn btn-secondary" type="button" @click="next(false)">没想起来</button>
         <button class="btn btn-primary" type="button" @click="next(true)">想起来了</button>
       </div>
     </div>
-    <section v-if="usageAvailable && showUsage" id="mistake-word-usage" class="review-usage" aria-label="当前复习单词的搭配与例句" @keydown.stop>
-      <WordLearningCard :key="`${item.word.id}:${entry.attempt}:${step}`" :word="item.word" />
+    </div>
+    <section v-if="usageAvailable && showUsage" class="review-usage" aria-label="短语搭配与例句">
+      <header class="usage-page-header">
+        <button class="btn btn-secondary" type="button" @click="closeUsage">← 返回本题</button>
+        <span>短语搭配与例句</span>
+      </header>
+      <div class="usage-word-heading">
+        <h2 ref="usageHeading" class="review-word" lang="en" tabindex="-1">{{ item.word.spelling }}</h2>
+        <p class="review-meta">{{ [item.word.phonetic, item.word.pos].filter(Boolean).join(' · ') }}</p>
+        <p class="usage-meaning">{{ meaning }}</p>
+      </div>
+      <WordLearningCard :key="`${item.word.id}:${entry.attempt}:${step}`" :word="item.word" focused />
+      <footer class="usage-page-footer">
+        <button class="btn btn-secondary" type="button" @click="closeUsage">返回本题</button>
+        <template v-if="step === 3">
+          <button class="btn btn-secondary" type="button" @click="next(false)">没想起来</button>
+          <button class="btn btn-primary" type="button" @click="next(true)">想起来了，继续复习</button>
+        </template>
+        <button v-else class="btn btn-primary" type="button" @click="next(feedback)">继续复习 →</button>
+      </footer>
     </section>
   </section>
 </template>
@@ -248,6 +287,14 @@ input.spelling-line::placeholder { color: var(--ink-soft); font: 400 1rem var(--
 .mistake-spelling .mistake-result p { margin: 18px 0 12px; color: var(--ink-soft); }
 .mistake-spelling .mistake-result strong { margin-inline-start: .25em; color: var(--ink); }
 .mistake-spelling > .review-actions { justify-content: center; }
-.review-usage { min-width: 0; }
+.review-usage { min-width: 0; padding-bottom: 12px; }
+.usage-page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ink-soft); }
+.usage-word-heading { padding: 24px 0; }
+.usage-word-heading .review-word { text-align: left; margin: 0 0 10px; }
+.usage-word-heading .review-meta { text-align: left; margin: 0 0 14px; }
+.usage-meaning { font-size: 18px; margin: 0; line-height: 1.7; }
+.usage-page-footer { position: sticky; bottom: 0; z-index: 2; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 0 calc(14px + env(safe-area-inset-bottom, 0px)); margin-top: 20px; background: var(--bg-card); border-top: 1px solid var(--line); }
+.usage-page-footer .btn { min-height: 44px; white-space: normal; }
+@media (max-width: 600px) { .usage-page-footer .btn { flex: 1; } .usage-page-header > span { font-size: 12px; } }
 .review-actions .btn { min-height: 44px; white-space: normal; }
 </style>

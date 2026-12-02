@@ -4,7 +4,7 @@ import { http } from '../api/client.js'
 import WordMemoryImage from './WordMemoryImage.vue'
 import CollocationPractice from './CollocationPractice.vue'
 
-const props = defineProps({ word: { type: Object, required: true }, initialContrast: Object, compact: Boolean, answered: Boolean, wrong: Boolean, sessionId: Number })
+const props = defineProps({ word: { type: Object, required: true }, initialContrast: Object, compact: Boolean, focused: Boolean, answered: Boolean, wrong: Boolean, sessionId: Number })
 const emit = defineEmits(['practice-active'])
 const expanded = ref(false)
 const practicing = ref(false)
@@ -122,7 +122,7 @@ onBeforeUnmount(() => { alive = false; controller.abort(); aiController?.abort()
 </script>
 
 <template>
-  <section class="word-learning-card" :class="{ compact }" aria-label="单词用法卡片">
+  <section class="word-learning-card" :class="{ compact, focused }" aria-label="单词用法卡片">
     <WordMemoryImage v-if="answered" :word="word" :can-generate="wrong" :session-id="sessionId" />
     <div v-if="compact && !expanded" class="usage-preview">
       <section>
@@ -166,7 +166,7 @@ onBeforeUnmount(() => { alive = false; controller.abort(); aiController?.abort()
     </div>
     <p v-if="compact && (aiLoading || aiMessage)" class="usage-hint" role="status">{{ aiLoading ? '正在补充用法…' : aiMessage }}</p>
     <template v-if="!compact || expanded">
-    <header class="usage-header"><div><span class="usage-eyebrow">学会认，也学会用</span><h2>单词用法</h2></div><span class="usage-spelling">{{ word.spelling }}</span></header>
+    <header v-if="!focused" class="usage-header"><div><span class="usage-eyebrow">学会认，也学会用</span><h2>单词用法</h2></div><span class="usage-spelling">{{ word.spelling }}</span></header>
     <section class="usage-section">
       <h3>例句</h3>
       <p v-if="loading && !examples.length" class="usage-hint"><LoadingState>正在查找免费例句…</LoadingState></p>
@@ -184,7 +184,7 @@ onBeforeUnmount(() => { alive = false; controller.abort(); aiController?.abort()
       <p v-else class="usage-hint">{{ practicing ? '搭配已暂时隐藏，先独立回忆。' : '当前词库暂无搭配，可选择 AI 补充。' }}</p>
       <p v-if="collocations.some(item => item.source === 'ai') || aiCard?.collocations?.length" class="attribution">AI 辅助内容，请结合语境核对。</p>
     </section>
-    <section v-for="group in [{ title: '形近词 · 看清拼写', words: formWords }, { title: '近义词 · 对照词义', words: meaningWords }]" :key="group.title" class="usage-section">
+    <section v-for="group in (focused ? [] : [{ title: '形近词 · 看清拼写', words: formWords }, { title: '近义词 · 对照词义', words: meaningWords }])" :key="group.title" class="usage-section">
       <h3>{{ group.title }}</h3>
       <p v-if="!group.words.length" class="usage-hint">{{ loading ? '正在读取易混词…' : '词库暂未找到可靠的对应词。' }}</p>
       <div v-for="related in group.words" :key="related.wordId" class="usage-contrast">
@@ -196,7 +196,7 @@ onBeforeUnmount(() => { alive = false; controller.abort(); aiController?.abort()
     </section>
     <div v-if="error || card?.dictionaryUnavailable" class="usage-retry"><p role="status">{{ error || '免费词典暂时不可用，已有资料仍可查看。' }}</p><button type="button" class="text-button" :disabled="loading" @click="load">重新加载资料</button></div>
     </template>
-    <CollocationPractice :phrases="collocations" :spelling="word.spelling" :word-id="Number(word.id)" @active="setPracticing" />
+    <CollocationPractice v-if="!focused" :phrases="collocations" :spelling="word.spelling" :word-id="Number(word.id)" @active="setPracticing" />
     <footer v-if="!compact && (needsSupplement || aiLoading || aiMessage)" class="usage-footer">
       <p class="usage-hint">免费资料优先。AI 补充仅在点击后调用，按当前 AI 服务计费，优先读取缓存。</p>
       <button v-if="needsSupplement && !aiLoading" :disabled="loading" type="button" class="btn btn-ghost" @click="supplement">{{ supplementLabel }}</button>
@@ -209,6 +209,8 @@ onBeforeUnmount(() => { alive = false; controller.abort(); aiController?.abort()
 <style scoped>
 .word-learning-card { margin-top:20px; padding:22px; border:1px solid var(--line); border-radius:16px; background:var(--bg); overflow-wrap:anywhere; }
 .word-learning-card.compact { margin-top:12px; padding:12px; }
+.word-learning-card.focused { margin-top: 0; padding: 0; border: 0; background: transparent; }
+.focused .usage-section { margin-bottom: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg-card); }
 .usage-preview { display:grid; gap:8px; }
 .usage-preview section + section { border-top:1px solid var(--line); padding-top:8px; }
 .usage-preview h3 { font-size:12px; margin:0 0 3px; color:var(--accent-deep); }
