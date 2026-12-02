@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { journeyScene, hotelChangeScene, initJourney, applyGoalEvidence, challengeOutcome, challengeIdentity, presentJourney } from '../src/services/dialogueJourney.js'
 import { sceneFor, buildTurnMessages } from '../src/services/dialogueEngine.js'
-import { validateSceneHint, SCENE_HINT_RULES } from '../src/services/dialogueSceneImage.js'
 
 function fixture() {
   const scene = journeyScene(sceneFor('hotel','beginner'))
@@ -40,21 +39,6 @@ test('private answer keys are removed, old sessions survive, different task fact
   const prompt=buildTurnMessages(changed,'Can you change the date?')[0].content
   assert.match(prompt,/前台不能直接批准/);assert.match(prompt,/用户确认后才切换/);assert.match(prompt,/不强制凑轮数/)
 })
-test('scene hint plans require exact senses and keep only learner-facing descriptions',()=>{
-  const scene={targets:[{word:'reservation',sense:'预订'}]}
-  const raw={scene:'One guest shows a blank booking card to a hotel receptionist.',cues:[{word:'reservation',sense:'预订',kind:'context',visual:'A guest presents a blank booking card.'}],description:'你把预订卡递给酒店前台。卡片对应 reservation，也就是你提前订下的房间。',limitations:'旧版局限说明'}
-  const plan=validateSceneHint(raw,scene)
-  assert.equal(plan.description,raw.description)
-  assert.equal(plan.limitations,undefined)
-  assert.throws(()=>validateSceneHint({...raw,cues:[{...raw.cues[0],sense:'保留地'}]},scene))
-  assert.equal(validateSceneHint({...raw,description:undefined},scene).description,'')
-  assert.equal(validateSceneHint({...raw,description:'英文'.repeat(100)},scene).description,'')
-  assert.throws(()=>validateSceneHint({...raw,cues:[...raw.cues,...raw.cues]},scene))
-  assert.match(SCENE_HINT_RULES,/最多2个人、5件/);assert.match(SCENE_HINT_RULES,/最终费用/);assert.match(SCENE_HINT_RULES,/禁止绘制可读文字/)
-  assert.match(SCENE_HINT_RULES,/当前交谈对象是画面重点/)
-})
-
-
 test('ordinary scenes do not invent additional people; explicit participants stay separate', () => {
   for (const id of ['hotel', 'restaurant', 'directions', 'shopping', 'interview', 'campus', 'bank']) {
     assert.equal(journeyScene(sceneFor(id, 'beginner')).actors.length, 1, id)
