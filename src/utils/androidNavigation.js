@@ -17,7 +17,7 @@ export const mainNavigation = [
   {...fixedTabs[0],caption:'TODAY'},
   ...['lookup','review','notebooks','practice','library','roots','dashboard','leaderboard'].map(id=>navigationModules.find(module=>module.id===id)),
 ]
-export const defaultTabIds = ['notebooks','practice','leaderboard','more']
+export const defaultTabIds = ['notebooks','practice','library','more']
 export function normalizeTabIds(value) {
   const valid = new Set(navigationModules.map(m=>m.id)), used = new Set()
   const reserved = new Set(Array.isArray(value) ? value.slice(0,4).filter(id=>valid.has(id)) : [])
