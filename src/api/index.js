@@ -39,9 +39,9 @@ export const library={
   explainPage:(id,body,signal)=>http.post(`/library/books/${id}/explain-page`,{body,signal,timeoutMs:135000}),
   analyseSelection:(id,body,signal)=>http.post(`/library/books/${id}/analyse-selection`,{body,signal,timeoutMs:135000}),
   explainListening:(id,attemptId)=>http.post(`/library/listening/${id}/attempts/${attemptId}/explain`,{timeoutMs:135000}),
-  overview:()=>http.get('/library'),
-  lesson:id=>http.get(`/library/listening/${id}`),
-  audio:(id,revision)=>http.get(`/library/listening/${id}/audio`,{query:revision?{v:revision}:{},responseType:'blob'}),
+  overview:(signal)=>http.get('/library',{signal,timeoutMs:12000,timeoutMessage:'听读目录加载超时，请重试。'}),
+  lesson:(id,signal)=>http.get(`/library/listening/${id}`,{signal,timeoutMs:12000,timeoutMessage:'听力材料加载超时，请重试。'}),
+  audio:(id,revision,signal)=>http.get(`/library/listening/${id}/audio`,{query:revision?{v:revision}:{},signal,timeoutMs:25000,timeoutMessage:'听力音频下载超时，请重试。',responseType:'blob'}),
   listen:(id,body)=>http.post(`/library/listening/${id}`,{body}),
   read:(id,chapter)=>http.get(`/library/books/${id}`,{query:chapter?{chapter}:{}}),
   saveReading:(id,body)=>http.put(`/library/books/${id}/progress`,{body}),
@@ -89,7 +89,7 @@ export const profile = {
 }
 
 export const words = {
-  lookup: (q, signal) => http.get('/words/lookup', { query: { q }, signal, timeoutMs: 7000 }),
+  lookup: (q, signal) => http.get('/words/lookup', { query: { q }, signal, timeoutMs: 12000, timeoutMessage: '词库查询超时，请重试。' }),
   lookupAi: (q, signal) => http.post('/words/lookup/ai', { body: { q }, signal, timeoutMs: 30_000 }),
   collection: (query) => http.get('/words/collections', {query}),
   collectionIds: (query) => http.get('/words/collections/ids', {query}),

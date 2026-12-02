@@ -141,6 +141,12 @@ async function parseBody(response) {
   }
 }
 
+function startDeadline(ms) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  return { signal: controller.signal, clear: () => clearTimeout(timer) }
+}
+
 /** 用刷新令牌换新的访问令牌。并发请求只会真正刷新一次。 */
 function ensureRefreshed() {
   if (!refreshPromise) {
@@ -148,18 +154,29 @@ function ensureRefreshed() {
       const refreshToken = tokens?.refreshToken
       if (!refreshToken) throw new ApiError(401, 'UNAUTHORIZED', '登录状态已失效')
 
-      const response = await fetch(`${BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      })
-      const payload = await parseBody(response)
-
-      if (!response.ok || payload?.ok === false) {
-        throw new ApiError(401, payload?.error?.code || 'UNAUTHORIZED', '登录状态已失效')
+      const deadline = startDeadline(8000)
+      try {
+        const response = await fetch(`${BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+          signal: deadline.signal,
+        })
+        const payload = await parseBody(response)
+        if ([400, 401, 403].includes(response.status)) {
+          throw new ApiError(401, payload?.error?.code || 'UNAUTHORIZED', '登录状态已失效，请重新登录')
+        }
+        if (!response.ok || !payload?.data?.tokens?.accessToken) {
+          throw new ApiError(response.status, 'REFRESH_UNAVAILABLE', '暂时无法恢复登录连接，请重试。')
+        }
+        setTokens(payload.data.tokens)
+        return payload.data
+      } catch (error) {
+        if (deadline.signal.aborted) throw new DOMException('Refresh timed out', 'TimeoutError')
+        throw error
+      } finally {
+        deadline.clear()
       }
-      setTokens(payload.data.tokens)
-      return payload.data
     })().finally(() => {
       refreshPromise = null
     })
@@ -178,50 +195,60 @@ function ensureRefreshed() {
  */
 export async function request(method, path, options = {}) {
   const finish = beginRequest()
+  const deadline = options.timeoutMs ? startDeadline(options.timeoutMs) : null
+  const signal = mergeSignals([options.signal, deadline?.signal])
   try {
-    return await performRequest(method, path, options)
+    return await performRequest(method, path, { ...options, signal })
+  } catch (error) {
+    if (options.signal?.aborted) throw new ApiError(499, 'REQUEST_CANCELLED', '已取消等待；已提交的后台操作仍可能完成。')
+    if (deadline?.signal.aborted || error.name === 'TimeoutError') {
+      throw new ApiError(0, 'TIMEOUT', options.timeoutMessage || '请求超时，请稍后重试；已提交的操作可能仍在后台处理。')
+    }
+    throw error
   } finally {
+    deadline?.clear()
     finish()
   }
 }
 
 async function performRequest(method, path, options = {}) {
-  const { body, rawBody, query, auth = true, retryOn401 = true, timeoutMs, signal, onUploadComplete, timeoutMessage, responseType } = options
+  const { body, rawBody, query, auth = true, retryOn401 = true, signal, onUploadComplete, responseType } = options
 
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if(rawBody!==undefined)headers['Content-Type']=rawBody.type||'application/octet-stream'
   if (auth && tokens?.accessToken) headers.Authorization = `Bearer ${tokens.accessToken}`
 
-  let response
+  let response, payload
   try {
     const send = onUploadComplete ? uploadRequest : fetch
     response = await send(buildUrl(path, query), {
       method,
       headers,
       body: rawBody!==undefined ? rawBody : body === undefined ? undefined : JSON.stringify(body),
-      signal: mergeSignals([signal, timeoutMs ? AbortSignal.timeout(timeoutMs) : null]),
+      signal,
       ...(onUploadComplete ? {onUploadComplete} : {}),
     })
     if (response.ok && responseType === 'blob') return await response.blob()
+    payload = await parseBody(response)
   } catch (error) {
-    if (signal?.aborted) throw new ApiError(499, 'REQUEST_CANCELLED', '已取消等待；已提交的后台操作仍可能完成。')
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') throw new ApiError(0, 'TIMEOUT', timeoutMessage || '请求超时，请稍后重试；已提交的操作可能仍在后台处理。')
-    throw new ApiError(0, 'NETWORK_ERROR', '无法连接服务器，请确认后端已启动（npm run server）')
+    if (signal?.aborted) throw error
+    throw new ApiError(0, 'NETWORK_ERROR', '暂时无法连接服务器，请检查网络后重试。')
   }
 
   // 访问令牌可能已过期：先静默续期，再原样重放一次请求
   if (response.status === 401 && auth && retryOn401 && tokens?.refreshToken) {
     try {
-      await ensureRefreshed()
-    } catch {
-      handleAuthExpired()
-      throw new ApiError(401, 'UNAUTHORIZED', '登录状态已失效，请重新登录')
+      await waitForRefresh(ensureRefreshed(), signal)
+    } catch (error) {
+      if (signal?.aborted || error.name === 'TimeoutError') throw error
+      if (error.status === 401) handleAuthExpired()
+      if (error instanceof ApiError) throw error
+      throw new ApiError(0, 'NETWORK_ERROR', '暂时无法恢复登录连接，请检查网络后重试。')
     }
-    return request(method, path, { ...options, retryOn401: false })
+    return performRequest(method, path, { ...options, retryOn401: false })
   }
 
-  const payload = await parseBody(response)
   if (method !== 'GET') publishAiUsage(path, payload?.data, payload?.error)
 
   if (!response.ok || payload?.ok === false) {
@@ -236,6 +263,16 @@ async function performRequest(method, path, options = {}) {
   }
 
   return payload?.data
+}
+
+function waitForRefresh(refresh, signal) {
+  if (!signal) return refresh
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+    refresh.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 export const http = {

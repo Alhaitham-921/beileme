@@ -58,6 +58,7 @@ onBeforeUnmount(() => activeRequest?.abort())
     <p v-if="loading === 'wordbook'" class="lookup-status muted"><LoadingState>正在查找「{{ searched }}」…</LoadingState></p>
     <p v-if="error" class="lookup-status lookup-error" role="alert">
       {{ error.message }}
+      <button v-if="error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR'" type="button" class="text-button" @click="lookup(searched)">重新查词</button>
       <router-link v-if="error.code === 'WORD_LOOKUP_AI_UNAVAILABLE'" to="/settings" class="text-button">打开偏好设置</router-link>
     </p>
     <template v-if="result">

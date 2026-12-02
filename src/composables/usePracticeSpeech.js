@@ -212,14 +212,44 @@ export function usePracticeSpeech() {
 
   async function transcribeRecording(token) {
     if(!lastRecording)return
+    const recording = lastRecording
     transcribeController=new AbortController()
     const controller=transcribeController
     isTranscribing.value=true;phase.value='preparing'
     try {
       if(token!==generation || disposed)return
-      phase.value='uploading'
-      const upload=binaryUpload?{rawBody:lastRecording.blob,query:{durationMs:lastRecording.durationMs}}:{body:{audioBase64:await readBase64(lastRecording.blob),mimeType:lastRecording.mimeType,durationMs:lastRecording.durationMs}}
-      const result=await http.post(binaryUpload?'/speech/transcribe-audio':'/speech/transcribe',{...upload,signal:controller.signal,onUploadComplete:()=>{if(token===generation)phase.value='recognizing'},timeoutMs:45000,timeoutMessage:'识别等待超时，录音已保留，可以回放后重试。'})
+      let uploaded = false
+      async function send(useBinary) {
+        const { blob, mimeType, durationMs } = recording
+        const upload = useBinary
+          ? { rawBody: blob, query: { durationMs } }
+          : { body: { audioBase64: await readBase64(blob), mimeType, durationMs } }
+        if (controller.signal.aborted || token !== generation || disposed) return null
+        phase.value = 'uploading'
+        return http.post(useBinary ? '/speech/transcribe-audio' : '/speech/transcribe', {
+          ...upload,
+          signal: controller.signal,
+          onUploadComplete: () => {
+            uploaded = true
+            if (token === generation) phase.value = 'recognizing'
+          },
+          timeoutMs: 45000,
+          timeoutMessage: '识别等待超时，录音已保留，可以回放后重试。',
+        })
+      }
+      const useBinary = binaryUpload && !recording.useJsonUpload
+      let result
+      try {
+        result = await send(useBinary)
+      } catch (cause) {
+        const incompatible = [404, 405, 415].includes(cause.status)
+        const uploadInterrupted = !uploaded && cause.code === 'NETWORK_ERROR'
+        if (!useBinary || controller.signal.aborted || (!incompatible && !uploadInterrupted)) throw cause
+        // Send the same recording as JSON when a WebView or proxy rejects binary uploads.
+        recording.useJsonUpload = true
+        phase.value = 'preparing'
+        result = await send(false)
+      }
       if(token!==generation || disposed)return
       if(!result?.text?.trim())throw new Error('未识别出文字，请回放录音后重试。')
       transcript.value=result.text.trim();remaining.value=result.remaining ?? Math.max(0,remaining.value-1)
@@ -300,7 +330,7 @@ export function usePracticeSpeech() {
         try {
           const blob = new Blob(chunks, { type: activeRecorder.mimeType || mimeType })
           recordingUrl.value = URL.createObjectURL(blob)
-          lastRecording={blob,mimeType,durationMs:Math.min(actualDuration,maxSeconds.value*1000)}
+          lastRecording={blob,mimeType:blob.type,durationMs:Math.min(actualDuration,maxSeconds.value*1000)}
           canRetry.value=true
           await transcribeRecording(token)
 

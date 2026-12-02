@@ -14,7 +14,7 @@ const until = async (predicate) => {
   assert.fail('Timed out waiting for mock microphone lifecycle')
 }
 
-function mountSpeech(t, { getUserMedia, post, audioContext, nativePlayback } = {}) {
+function mountSpeech(t, { getUserMedia, post, audioContext, nativePlayback, binaryUpload = false } = {}) {
   const originalGlobals = new Map(['window', 'document', 'navigator', 'MediaRecorder', 'FileReader', 'SpeechSynthesisUtterance', 'requestAnimationFrame', 'cancelAnimationFrame'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const originalGet = http.get, originalPost = http.post
   const originalNativeSpeech = { ...nativeSpeech }
@@ -53,7 +53,7 @@ function mountSpeech(t, { getUserMedia, post, audioContext, nativePlayback } = {
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
   http.get = async (path) => {
     assert.equal(path, '/speech/status')
-    return { configured: true, maxSeconds: 60, maxBytes: 2097152, remaining: 100 }
+    return { configured: true, maxSeconds: 60, maxBytes: 2097152, remaining: 100, binaryUpload }
   }
   http.post = async (path, options) => {
     requests.push({ path, ...options })
@@ -97,6 +97,24 @@ test('microphone stops tracks and returns an editable mixed-language transcript 
   assert.equal(spoken[0].rate, 0.75)
   speech.stopSpeaking()
   assert.equal(speech.isSpeaking.value, false)
+})
+
+test('a rejected binary upload uses the same recording through the JSON endpoint', async t => {
+  const { speech, requests } = mountSpeech(t, {
+    binaryUpload: true,
+    post(path) {
+      if (path === '/speech/transcribe-audio') throw Object.assign(new Error('Binary upload rejected'), { status: 415 })
+      return { text: 'Can I check in?' }
+    },
+  })
+  await nextTick()
+  await speech.start()
+  await delay(220)
+  speech.stop()
+  await until(() => speech.transcript.value)
+  assert.deepEqual(requests.map(call => call.path), ['/speech/transcribe-audio', '/speech/transcribe'])
+  assert.deepEqual(Buffer.from(await requests[0].rawBody.arrayBuffer()), Buffer.from(requests[1].body.audioBase64, 'base64'))
+  assert.equal(speech.transcript.value, 'Can I check in?')
 })
 
 test('cancel, background and recorder error release microphone without transcribing', async (t) => {

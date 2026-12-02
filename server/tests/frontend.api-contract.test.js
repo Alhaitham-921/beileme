@@ -118,7 +118,7 @@ describe('客户端基础行为', () => {
       () => api.health(),
       (error) => {
         assert.ok(error.isNetworkError, '应被识别为网络错误')
-        assert.match(error.message, /后端已启动/)
+        assert.match(error.message, /检查网络后重试/)
         return true
       }
     )
