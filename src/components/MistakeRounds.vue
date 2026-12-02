@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import StudyChoices from './StudyChoices.vue'
+import WordLearningCard from './WordLearningCard.vue'
 import { matchesSpelling } from '../../shared/spelling.js'
 import { advanceMistakeReview, startMistakeReview } from '../utils/mistakeReview.js'
 import { createTypingSound, submittedSpellingLetters } from '../utils/spellingPractice.js'
@@ -15,6 +16,8 @@ const step = computed(() => entry.value?.step)
 const typed = ref(''), feedback = ref(null), selectedIndex = ref(null), revealed = ref(false)
 const field = ref(null), heading = ref(null), continueButton = ref(null), composing = ref(false)
 const recallMeaning = ref(null), reviewSection = ref(null)
+const showUsage = ref(false)
+const usageAvailable = computed(() => feedback.value !== null || (step.value === 3 && revealed.value))
 const pos = computed(() => item.value?.word.pos?.trim() ||
   item.value?.options.find(option => option.index === item.value.correctOptionIndex)?.pos ||
   '词性未标注')
@@ -52,6 +55,7 @@ async function next(correct) {
   selectedIndex.value = null
   typed.value = ''
   revealed.value = false
+  showUsage.value = false
   composing.value = false
   await nextTick()
   focusQuestion()
@@ -63,7 +67,7 @@ async function reveal() {
 }
 function key(e) {
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
-      e.target?.closest?.('.option-word, .word-dialog')) return
+      e.target?.closest?.('button, a, input, textarea, select, [contenteditable], .option-word, .word-dialog, .review-usage')) return
   if (feedback.value !== null && (e.key === ' ' || e.key === 'Enter')) {
     e.preventDefault()
     if (!e.repeat) next(feedback.value)
@@ -101,7 +105,7 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
       <p v-if="feedback !== null" class="review-feedback" :class="feedback ? 'ok' : 'bad'" role="status">
         {{ feedback ? '回答正确，下一轮测试拼写。' : '这次选错了，下一轮重新选词义。' }}
       </p>
-      <div v-if="feedback !== null" class="review-actions"><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
+      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
     </div>
 
     <div v-else-if="step === 2" class="mistake-spelling">
@@ -147,7 +151,7 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
         <p v-if="feedback === true">拼写正确，下一轮自主回忆。</p>
         <p v-else-if="feedback === false">正确拼写 <strong lang="en">{{ item.word.spelling }}</strong><br>下一轮重新选词义。</p>
       </div>
-      <button v-if="feedback !== null" ref="continueButton" class="btn btn-secondary" type="button" @click="next(feedback)">继续</button>
+      <div v-if="feedback !== null" class="review-actions"><button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button><button ref="continueButton" class="btn btn-primary" type="button" @click="next(feedback)">继续</button></div>
     </div>
 
     <div v-else class="card review-card recall-card">
@@ -159,10 +163,14 @@ onUnmounted(() => { sound.close(); window.removeEventListener('keydown', key) })
       </p>
       <button v-if="!revealed" class="btn btn-primary" type="button" @click="reveal">显示释义</button>
       <div v-else class="review-actions">
+        <button class="btn btn-secondary" type="button" :aria-expanded="showUsage" aria-controls="mistake-word-usage" @click="showUsage = !showUsage">{{ showUsage ? '收起用法' : '查看短语搭配与例句' }}</button>
         <button class="btn btn-secondary" type="button" @click="next(false)">没想起来</button>
         <button class="btn btn-primary" type="button" @click="next(true)">想起来了</button>
       </div>
     </div>
+    <section v-if="usageAvailable && showUsage" id="mistake-word-usage" class="review-usage" aria-label="当前复习单词的搭配与例句" @keydown.stop>
+      <WordLearningCard :key="`${item.word.id}:${entry.attempt}:${step}`" :word="item.word" />
+    </section>
   </section>
 </template>
 
@@ -239,4 +247,7 @@ input.spelling-line::placeholder { color: var(--ink-soft); font: 400 1rem var(--
 }
 .mistake-spelling .mistake-result p { margin: 18px 0 12px; color: var(--ink-soft); }
 .mistake-spelling .mistake-result strong { margin-inline-start: .25em; color: var(--ink); }
+.mistake-spelling > .review-actions { justify-content: center; }
+.review-usage { min-width: 0; }
+.review-actions .btn { min-height: 44px; white-space: normal; }
 </style>
