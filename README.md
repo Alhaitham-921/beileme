@@ -45,6 +45,8 @@ Vue 3 + Node.js + MySQL 的学生英语学习项目，仅用于非商业学习�
 
 已接入 Capacitor，复用现有 Vue 界面。Windows 本机执行 `npm run android:setup` 配置工具路径，
 再执行 `npm run android:build` 生成 `output/android/beileme-debug.apk`。
+
+直接安装云端版：[安卓安装包下载](https://github.com/Alhaitham-921/beileme/releases/latest)。当前版本 **0.2.18（versionCode 19）**，同步 2026-12-02 网站功能，沿用原应用包名及调试签名；已有同签名版本可以覆盖升级，账号和学习记录继续使用同一云端服务。构建和核验说明见 [0.2.18 发布记录](docs/android-release-0.2.18.md)。
 安卓手机开启 USB 调试并授权电脑后，执行 `npm run android:install`，或双击 `start-android.cmd`。
 本机调试版通过 USB 转发使用电脑后端，需保持数据线连接、MySQL 和后端运行。云端版将 `.env.android.local` 的 `VITE_API_BASE_URL` 指向服务器 HTTPS 地址后重新打包，手机可下载 APK 覆盖安装，日常使用无需数据线。
 云端配置可参考 `.env.android.example`，复制为 `.env.android.local` 并填写地址后运行 `npm run android:build`；已有本机配置直接沿用。
